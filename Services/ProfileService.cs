@@ -1,10 +1,7 @@
 using Nexa.Data.Repositories.Interfaces;
 using Nexa.Services.Interfaces;
 using Nexa.Services.Models;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace Nexa.Services;
 
@@ -170,40 +167,34 @@ public class ProfileService : IProfileService
                 return ServiceResult.Failure("La foto debe pesar como máximo 5 MB.");
             }
 
-            byte[] sourcePhoto;
-            try
+            byte[] sourceBytes;
+            await using (var input = new MemoryStream())
             {
-                await using var input = new MemoryStream();
                 await photoStream.CopyToAsync(input, cancellationToken);
-                input.Position = 0;
-
-                var imageInfo = await Image.IdentifyAsync(input, cancellationToken);
-                if (imageInfo is null
-                    || imageInfo.Width <= 0
-                    || imageInfo.Height <= 0
-                    || (long)imageInfo.Width * imageInfo.Height > MaximumPhotoPixels
-                    || imageInfo.Metadata.DecodedImageFormat?.Name is not ("JPEG" or "PNG" or "WEBP"))
-                {
-                    return ServiceResult.Failure("Selecciona una imagen JPG, PNG o WEBP válida de hasta 4.000 x 4.000 px.");
-                }
-
-                input.Position = 0;
-
-                using var image = await Image.LoadAsync<Rgba32>(input, cancellationToken);
-                image.Mutate(context => context.AutoOrient());
-
-                await using var output = new MemoryStream();
-                await image.SaveAsJpegAsync(output, new JpegEncoder { Quality = 85 }, cancellationToken);
-                sourcePhoto = output.ToArray();
+                sourceBytes = input.ToArray();
             }
-            catch (UnknownImageFormatException)
+
+            using var codec = OpenCodec(sourceBytes);
+            if (codec is null)
             {
                 return ServiceResult.Failure("Selecciona una imagen JPG, PNG o WEBP válida.");
             }
-            catch (InvalidImageContentException)
+
+            if (codec.Info.Width <= 0
+                || codec.Info.Height <= 0
+                || (long)codec.Info.Width * codec.Info.Height > MaximumPhotoPixels
+                || codec.EncodedFormat is not (SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Png or SKEncodedImageFormat.Webp))
+            {
+                return ServiceResult.Failure("Selecciona una imagen JPG, PNG o WEBP válida de hasta 4.000 x 4.000 px.");
+            }
+
+            using var image = DecodeOriented(codec);
+            if (image is null)
             {
                 return ServiceResult.Failure("La imagen está dañada o no puede procesarse.");
             }
+
+            var sourcePhoto = EncodeJpeg(image, 85);
 
             user.ProfilePhoto = sourcePhoto;
         }
@@ -251,8 +242,12 @@ public class ProfileService : IProfileService
 
     private static byte[] RenderCroppedPhoto(byte[] source, int horizontalPosition, int verticalPosition, decimal zoom)
     {
-        using var input = new MemoryStream(source);
-        using var image = Image.Load<Rgba32>(input);
+        using var codec = OpenCodec(source);
+        using var image = codec is null ? null : DecodeOriented(codec);
+        if (image is null)
+        {
+            throw new InvalidOperationException("La foto de perfil guardada no puede decodificarse.");
+        }
 
         var baseScale = Math.Max(
             (double)PhotoMaximumDimension / image.Width,
@@ -260,8 +255,6 @@ public class ProfileService : IProfileService
         var scale = baseScale * (double)Math.Clamp(zoom, 1m, 3m);
         var resizedWidth = Math.Max(PhotoMaximumDimension, (int)Math.Ceiling(image.Width * scale));
         var resizedHeight = Math.Max(PhotoMaximumDimension, (int)Math.Ceiling(image.Height * scale));
-
-        image.Mutate(context => context.Resize(resizedWidth, resizedHeight));
 
         var cropX = Math.Clamp(
             (int)Math.Round((resizedWidth - PhotoMaximumDimension) * (horizontalPosition / 100d), MidpointRounding.AwayFromZero),
@@ -272,11 +265,87 @@ public class ProfileService : IProfileService
             0,
             Math.Max(0, resizedHeight - PhotoMaximumDimension));
 
-        image.Mutate(context => context.Crop(new Rectangle(cropX, cropY, PhotoMaximumDimension, PhotoMaximumDimension)));
+        // Redimensionar y recortar en un solo paso: la imagen escalada se dibuja
+        // desplazada sobre un lienzo del tamaño final.
+        using var surface = SKSurface.Create(new SKImageInfo(PhotoMaximumDimension, PhotoMaximumDimension, SKColorType.Rgba8888, SKAlphaType.Premul));
+        var canvas = surface.Canvas;
+        canvas.Clear(SKColors.White);
+        canvas.DrawImage(image, SKRect.Create(-cropX, -cropY, resizedWidth, resizedHeight), Sampling);
 
-        using var output = new MemoryStream();
-        image.SaveAsJpeg(output, new JpegEncoder { Quality = 70 });
-        return output.ToArray();
+        using var snapshot = surface.Snapshot();
+        using var data = snapshot.Encode(SKEncodedImageFormat.Jpeg, 70);
+        return data.ToArray();
+    }
+
+    private static readonly SKSamplingOptions Sampling = new(SKFilterMode.Linear, SKMipmapMode.Linear);
+
+    private static SKCodec? OpenCodec(byte[] bytes)
+    {
+        if (bytes.Length == 0)
+        {
+            return null;
+        }
+
+        // SKData copia los bytes, así el códec no depende del arreglo original.
+        using var data = SKData.CreateCopy(bytes);
+        return SKCodec.Create(data);
+    }
+
+    /// <summary>
+    /// Decodifica la imagen y aplica la orientación EXIF (las fotos de celular
+    /// suelen venir giradas). Devuelve null si la imagen está dañada.
+    /// </summary>
+    private static SKImage? DecodeOriented(SKCodec codec)
+    {
+        var width = codec.Info.Width;
+        var height = codec.Info.Height;
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        if (codec.GetPixels(bitmap.Info, bitmap.GetPixels()) != SKCodecResult.Success)
+        {
+            return null;
+        }
+
+        var origin = codec.EncodedOrigin;
+        var swaps = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop
+            or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        var outWidth = swaps ? height : width;
+        var outHeight = swaps ? width : height;
+
+        // x' = ScaleX·x + SkewX·y + TransX ; y' = SkewY·x + ScaleY·y + TransY
+        var matrix = origin switch
+        {
+            SKEncodedOrigin.TopRight => new SKMatrix(-1, 0, width, 0, 1, 0, 0, 0, 1),
+            SKEncodedOrigin.BottomRight => new SKMatrix(-1, 0, width, 0, -1, height, 0, 0, 1),
+            SKEncodedOrigin.BottomLeft => new SKMatrix(1, 0, 0, 0, -1, height, 0, 0, 1),
+            SKEncodedOrigin.LeftTop => new SKMatrix(0, 1, 0, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightTop => new SKMatrix(0, -1, height, 1, 0, 0, 0, 0, 1),
+            SKEncodedOrigin.RightBottom => new SKMatrix(0, -1, height, -1, 0, width, 0, 0, 1),
+            SKEncodedOrigin.LeftBottom => new SKMatrix(0, 1, 0, -1, 0, width, 0, 0, 1),
+            _ => SKMatrix.Identity,
+        };
+
+        using var surface = SKSurface.Create(new SKImageInfo(outWidth, outHeight, SKColorType.Rgba8888, SKAlphaType.Premul));
+        if (surface is null)
+        {
+            return null;
+        }
+
+        var canvas = surface.Canvas;
+        // JPEG no tiene transparencia: el fondo de un PNG transparente queda blanco.
+        canvas.Clear(SKColors.White);
+        canvas.SetMatrix(matrix);
+        using (var decoded = SKImage.FromBitmap(bitmap))
+        {
+            canvas.DrawImage(decoded, 0, 0, SKSamplingOptions.Default);
+        }
+        canvas.ResetMatrix();
+        return surface.Snapshot();
+    }
+
+    private static byte[] EncodeJpeg(SKImage image, int quality)
+    {
+        using var data = image.Encode(SKEncodedImageFormat.Jpeg, quality);
+        return data.ToArray();
     }
 
     private static bool IsValidEmail(string email)

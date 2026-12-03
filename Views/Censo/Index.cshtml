@@ -705,13 +705,14 @@ else
                 </div>
                 <button type="submit">Descargar Excel</button>
             </form>
-            @* Pacientes dados de alta en agudos y Programa crónicos, por fecha de egreso
+            @* Pacientes dados de alta en agudos, Programa crónicos y clínica de heridas (esta en su
+               propia hoja, con el programa base con que convivió), por fecha de egreso
                (ExportarEgresosExcel). Las altas sin fecha registrada van en una hoja aparte. *@
             <form class="censo-history-export-card censo-informe-ingresos" asp-action="ExportarEgresosExcel" method="get"
-                  data-descarga aria-label="Informe de egresos de agudos y crónicos">
+                  data-descarga aria-label="Informe de egresos de agudos, crónicos y clínica de heridas">
                 <div>
                     <span>Informe</span>
-                    <strong>Egresos de agudos y crónicos</strong>
+                    <strong>Egresos de agudos, crónicos y heridas</strong>
                 </div>
                 <div class="censo-informe-ingresos__rango">
                     <label>
