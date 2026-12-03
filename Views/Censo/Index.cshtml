@@ -705,6 +705,26 @@ else
                 </div>
                 <button type="submit">Descargar Excel</button>
             </form>
+            @* Pacientes dados de alta en agudos y Programa crónicos, por fecha de egreso
+               (ExportarEgresosExcel). Las altas sin fecha registrada van en una hoja aparte. *@
+            <form class="censo-history-export-card censo-informe-ingresos" asp-action="ExportarEgresosExcel" method="get"
+                  data-descarga aria-label="Informe de egresos de agudos y crónicos">
+                <div>
+                    <span>Informe</span>
+                    <strong>Egresos de agudos y crónicos</strong>
+                </div>
+                <div class="censo-informe-ingresos__rango">
+                    <label>
+                        Egreso desde
+                        <input type="date" name="desde" value="@inicioMesInformeTexto" max="@hoyInformeTexto" required />
+                    </label>
+                    <label>
+                        Hasta
+                        <input type="date" name="hasta" value="@hoyInformeTexto" max="@hoyInformeTexto" required />
+                    </label>
+                </div>
+                <button type="submit">Descargar Excel</button>
+            </form>
             <a class="censo-informes__enlace" asp-controller="Reportes" asp-action="Index">
                 Ver el tabulado completo en Reportes
             </a>
