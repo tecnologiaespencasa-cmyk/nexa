@@ -29,6 +29,7 @@ public partial class HojaVidaPacienteService
         ingresos.AddRange(datos.Heridas.Select((r, i) => IngresoHeridas(r, i + 1, datos, seguimientosHeridas, hoy)));
         ingresos.AddRange(datos.Npt.Select(r => IngresoNpt(r, datos, hoy)));
         ingresos.AddRange(datos.Terapias.Select(r => IngresoTerapia(r, datos, hoy)));
+        ingresos.AddRange(datos.Cuidadores.Select(r => IngresoCuidadores(r, datos, hoy)));
 
         // Programas asignados en el carril que nadie ha diligenciado: el informe de activos ya los
         // cuenta, así que la hoja de vida también los muestra, rotulados como lo que son.
@@ -671,6 +672,74 @@ public partial class HojaVidaPacienteService
     }
 
     // ------------------------------------------------------------------------------------------
+    // Cuidadores
+    // ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Una atención del programa Cuidadores. Empieza con el inicio de la atención (como en
+    /// Reportes); si aún no se registra, con el reporte de la EPS. Se cierra con la fecha de egreso
+    /// o al cancelarse, la misma regla del censo. De lo clínico guarda el Barthel y el certificado
+    /// de dependencia; lo demás es el servicio que se presta.
+    /// </summary>
+    private static HojaVidaIngreso IngresoCuidadores(
+        CensoCuidadorRecord r,
+        DatosCenso datos,
+        DateTime hoy)
+    {
+        var cerrado = CensoPacienteService.EsCuidadorCerrado(r.Estado, r.FechaEgreso);
+        var inicio = FechaValida(r.FechaInicioAtencion);
+        var reporte = FechaValida(r.FechaReporteEps);
+        var ingreso = new HojaVidaIngreso
+        {
+            Clave = $"cuidadores-{r.Id}",
+            Programa = CensoProgramas.Cuidadores,
+            ProgramaNombre = CensoProgramas.Nombre(CensoProgramas.Cuidadores),
+            ProgramaClase = "cuidadores",
+            RegistroId = r.Id,
+            Situacion = cerrado ? HojaVidaSituacion.Cerrada : HojaVidaSituacion.EnCurso,
+            EstadoCenso = Texto(r.Estado),
+            FechaIngreso = inicio ?? reporte,
+            FechaAlta = cerrado ? FechaValida(r.FechaEgreso) : null,
+            MotivoAlta = cerrado ? Texto(r.MotivoEgreso) ?? Texto(r.Estado) : null,
+            Asegurador = Texto(datos.Maestro?.Asegurador),
+            TituloTratamiento = "Servicio que se presta"
+        };
+
+        CalcularEstancia(ingreso, hoy);
+
+        ingreso.Escalas = Escalas(Barthel(r.EscalaBarthel?.ToString(CultureInfo.InvariantCulture)));
+
+        // Un vencimiento anterior a la certificación (o al inicio) es un error de digitación, casi
+        // siempre el año: se calcula con los meses ordenados en vez de mostrarlo como vencido.
+        var certificado = FechaValida(r.FechaCertificacionDependencia);
+        var vence = FechaValida(r.FechaVencimientoCertificado);
+        if (vence is { } v && v < (certificado ?? inicio ?? DateTime.MinValue))
+        {
+            vence = null;
+        }
+
+        vence ??= Vence(certificado, r.TiempoOrdenamientoMeses);
+        ingreso.Controles = Controles(hoy, ingreso.Situacion,
+            ("Certificado de dependencia", certificado, vence,
+                r.TiempoOrdenamientoMeses is > 0 and var meses ? $"Ordenado por {meses} {(meses == 1 ? "mes" : "meses")}" : null));
+
+        ingreso.Tratamiento = Datos(
+            ("Servicio autorizado", Texto(r.ServicioAutorizado)),
+            ("Tiempo", r.TiempoCuidadorHorasDia is > 0 and var horas ? $"{horas} {(horas == 1 ? "hora" : "horas")} al día" : null),
+            ("Días", Texto(r.DiasAtencion)),
+            ("Horario", Texto(r.Horario)),
+            ("Quién lo atiende", Texto(r.AuxiliarAsignado)),
+            ("Responsable en casa", Unir(Texto(r.NombreResponsable), Texto(r.ParentescoResponsable))),
+            ("Reporte de la EPS", FechaTexto(reporte)),
+            ("Inicio de la atención", inicio is null ? "Sin registrar" : FechaTexto(inicio)),
+            ("Oportunidad", r.OportunidadInicioDias is >= 0 and var oportunidad
+                ? $"{HojaVidaFormato.Dias(oportunidad)} desde el reporte"
+                : null));
+
+        return ingreso;
+    }
+
+    // ------------------------------------------------------------------------------------------
     // Ayudantes
     // ------------------------------------------------------------------------------------------
 
@@ -928,6 +997,7 @@ public partial class HojaVidaPacienteService
         CensoProgramas.ClinicaHeridas => "heridas",
         CensoProgramas.Npt => "npt",
         CensoProgramas.TerapiaAmbulatoria => "terapia",
+        CensoProgramas.Cuidadores => "cuidadores",
         _ => "otro"
     };
 

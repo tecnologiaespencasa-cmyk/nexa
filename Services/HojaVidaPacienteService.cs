@@ -125,7 +125,7 @@ public partial class HojaVidaPacienteService : IHojaVidaPacienteService
 
         model.Encontrado = datos.Maestro is not null
             || datos.Agudos.Count > 0 || datos.Cronicos.Count > 0 || datos.Heridas.Count > 0
-            || datos.Npt.Count > 0 || datos.Terapias.Count > 0
+            || datos.Npt.Count > 0 || datos.Terapias.Count > 0 || datos.Cuidadores.Count > 0
             || novedades.Filas.Count > 0 || rondas.Filas.Count > 0;
 
         if (!model.Encontrado)
@@ -198,6 +198,8 @@ public partial class HojaVidaPacienteService : IHojaVidaPacienteService
         public List<CensoTerapiaAmbulatoriaRecord> Terapias { get; set; } = [];
 
         public List<CensoTerapiaAmbulatoriaProrroga> ProrrogasTerapia { get; set; } = [];
+
+        public List<CensoCuidadorRecord> Cuidadores { get; set; } = [];
     }
 
     private sealed record ProrrogaFila(long Id, long CensoRecordId, int Numero, string ProrrogaJson, DateTime CreatedAtUtc, string? RequisicionFarmaciaJson);
@@ -251,12 +253,16 @@ public partial class HojaVidaPacienteService : IHojaVidaPacienteService
         var cronicosTask = ConContextoPropioAsync(contexto => CargarCronicosAsync(contexto, pid, documentos, ct));
         var nptTask = ConContextoPropioAsync(contexto => CargarNptAsync(contexto, pid, documentos, ct));
         var terapiasTask = ConContextoPropioAsync(contexto => CargarTerapiasAsync(contexto, pid, documentos, ct));
+        var cuidadoresTask = ConContextoPropioAsync(contexto => contexto.CensoCuidadores
+            .AsNoTracking()
+            .Where(x => x.CensoPacienteId == pid || documentos.Contains(x.NumeroIdentificacion))
+            .ToListAsync(ct));
 
         // Los seguimientos de heridas salen de SharePoint + Neon y solo tienen sentido si el
         // paciente pasó por clínica de heridas: arrancan en cuanto se sabe, sin esperar al resto.
         var seguimientosTask = SeguimientosSiHayHeridasAsync(heridasTask, externo, ct);
 
-        await Task.WhenAll(episodiosTask, heridasTask, agudosTask, cronicosTask, nptTask, terapiasTask);
+        await Task.WhenAll(episodiosTask, heridasTask, agudosTask, cronicosTask, nptTask, terapiasTask, cuidadoresTask);
 
         datos.Episodios = episodiosTask.Result;
         (datos.Heridas, datos.PlanesHeridas, datos.KardexHeridas) = heridasTask.Result;
@@ -264,6 +270,7 @@ public partial class HojaVidaPacienteService : IHojaVidaPacienteService
         (datos.Cronicos, datos.Agudizaciones, datos.HospitalizacionesCronicos) = cronicosTask.Result;
         (datos.Npt, datos.KardexNpt) = nptTask.Result;
         (datos.Terapias, datos.ProrrogasTerapia) = terapiasTask.Result;
+        datos.Cuidadores = cuidadoresTask.Result;
 
         return (datos, seguimientosTask);
     }

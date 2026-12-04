@@ -60,6 +60,7 @@ body.page-paciente {
     --prog-heridas: #0f9d76;
     --prog-npt: #d97400;
     --prog-terapia: #006be6;
+    --prog-cuidadores: #c2337a;
 
     --hv-f-titulo: "Archivo", "Arial Narrow", "Segoe UI", system-ui, sans-serif;
     --hv-f-texto: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
@@ -88,6 +89,7 @@ body.page-paciente {
 .hv-prog--heridas { --prog: var(--prog-heridas); }
 .hv-prog--npt { --prog: var(--prog-npt); }
 .hv-prog--terapia { --prog: var(--prog-terapia); }
+.hv-prog--cuidadores { --prog: var(--prog-cuidadores); }
 
 .hv-marco {
     margin: 0 auto;

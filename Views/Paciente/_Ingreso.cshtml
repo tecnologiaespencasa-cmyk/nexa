@@ -149,11 +149,12 @@
             @if (Model.Tratamiento.Count > 0)
             {
                 <section class="hv-bloque">
-                    <h3 class="hv-bloque__titulo"><i class="bi bi-calendar-range" aria-hidden="true"></i> Tratamiento pactado</h3>
+                    <h3 class="hv-bloque__titulo"><i class="bi bi-calendar-range" aria-hidden="true"></i> @(Model.TituloTratamiento ?? "Tratamiento pactado")</h3>
                     <dl class="hv-hechos">
                         @foreach (var dato in Model.Tratamiento)
                         {
-                            <div><dt>@dato.Etiqueta</dt><dd class="hv-num">@dato.Valor</dd></div>
+                            @* Letra de cifras solo para fechas y números; un nombre o una lista de días va en texto. *@
+                            <div><dt>@dato.Etiqueta</dt><dd class="@(char.IsDigit(dato.Valor[0]) ? "hv-num" : null)">@dato.Valor</dd></div>
                         }
                     </dl>
                 </section>

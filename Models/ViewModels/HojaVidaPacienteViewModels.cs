@@ -230,6 +230,9 @@ public class HojaVidaIngreso
     /// </summary>
     public IReadOnlyList<HojaVidaDato> Tratamiento { get; set; } = [];
 
+    /// <summary>Título del bloque de <see cref="Tratamiento"/>; null = "Tratamiento pactado".</summary>
+    public string? TituloTratamiento { get; set; }
+
     /// <summary>Quién agregó el programa, en los que nadie ha diligenciado.</summary>
     public string? AsignadoPor { get; set; }
 

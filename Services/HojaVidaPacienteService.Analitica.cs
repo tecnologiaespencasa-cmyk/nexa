@@ -215,16 +215,17 @@ public partial class HojaVidaPacienteService
         var npt = datos.Npt.OrderByDescending(x => x.FechaIngresoPrograma).FirstOrDefault();
         var cronico = datos.Cronicos.OrderByDescending(x => x.FechaIngreso).FirstOrDefault();
         var terapia = datos.Terapias.OrderByDescending(x => x.FechaIngreso).FirstOrDefault();
+        var cuidador = datos.Cuidadores.OrderByDescending(x => x.FechaReporteEps).FirstOrDefault();
 
         identidad.DesdeMaestro = m is not null;
         identidad.Nombre = Primero(m?.NombrePaciente, agudo?.NombrePaciente, cronico?.NombrePaciente, herida?.NombrePaciente,
-            npt?.NombrePaciente, terapia?.NombrePaciente,
+            npt?.NombrePaciente, terapia?.NombrePaciente, cuidador?.NombrePaciente,
             rondas.FirstOrDefault()?.PacienteNombre, novedades.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.PacienteNombre))?.PacienteNombre)
             ?? "Paciente sin nombre registrado";
         identidad.TipoDocumento = Primero(m?.TipoIdentificacion, agudo?.TipoIdentificacion, cronico?.TipoIdentificacion,
-            herida?.TipoIdentificacion, npt?.TipoIdentificacion, terapia?.TipoIdentificacion) ?? string.Empty;
+            herida?.TipoIdentificacion, npt?.TipoIdentificacion, terapia?.TipoIdentificacion, cuidador?.TipoIdentificacion) ?? string.Empty;
         identidad.NumeroDocumento = Primero(m?.NumeroIdentificacion, agudo?.NumeroIdentificacion, cronico?.NumeroIdentificacion,
-            herida?.NumeroIdentificacion, npt?.NumeroIdentificacion, terapia?.NumeroIdentificacion) ?? documento;
+            herida?.NumeroIdentificacion, npt?.NumeroIdentificacion, terapia?.NumeroIdentificacion, cuidador?.NumeroIdentificacion) ?? documento;
 
         identidad.FechaNacimiento = FechaValida(m?.FechaNacimiento) ?? FechaValida(agudo?.FechaNacimiento)
             ?? FechaValida(cronico?.FechaNacimiento) ?? FechaValida(herida?.FechaNacimiento)
